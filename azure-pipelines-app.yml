@@ -1,0 +1,40 @@
+trigger:
+  branches:
+    include:
+    - master
+pr: none
+
+variables:
+  azureServiceConnection: 'azure-resource-manager-service-connection'
+  dockerRegistryServiceConnection: 'docker-hub-currency-exchange'
+
+stages:
+- stage: BuildAndDeploy
+  displayName: Build and deploy currency exchange
+  jobs:
+  - job: BuildAndDeploy
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - task: Docker@2
+      displayName: Build and push image
+      inputs:
+        containerRegistry: $(dockerRegistryServiceConnection)
+        repository: $(DOCKER_REPOSITORY)
+        command: buildAndPush
+        Dockerfile: '$(Build.SourcesDirectory)/Dockerfile'
+        buildContext: '$(Build.SourcesDirectory)'
+        tags: |
+          $(Build.BuildId)
+
+    - task: KubernetesManifest@1
+      displayName: Deploy to AKS
+      inputs:
+        action: deploy
+        connectionType: azureResourceManager
+        azureSubscriptionConnection: $(azureServiceConnection)
+        azureResourceGroup: $(AKS_RESOURCE_GROUP)
+        kubernetesCluster: $(AKS_CLUSTER_NAME)
+        namespace: default
+        manifests: '$(Build.SourcesDirectory)/configuration/kubernetes/deployment.yaml'
+        containers: '$(DOCKER_REPOSITORY):$(Build.BuildId)'

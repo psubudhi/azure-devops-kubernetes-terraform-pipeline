@@ -1,0 +1,209 @@
+trigger: none
+pr: none
+
+parameters:
+- name: action
+  displayName: Terraform action
+  type: string
+  default: plan
+  values:
+  - plan
+  - apply
+  - destroy
+
+variables:
+  azureServiceConnection: 'azure-resource-manager-service-connection'
+  terraformVersion: '1.9.1'
+  aksLocation: 'East US'
+  aksVmSize: 'Standard_D2as_v4'
+
+stages:
+- stage: Plan
+  displayName: Terraform plan
+  jobs:
+  - job: Plan
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+      displayName: Install Terraform
+      inputs:
+        terraformVersion: $(terraformVersion)
+
+    - task: AzureCLI@2
+      displayName: Initialize backend and create plan
+      inputs:
+        azureSubscription: $(azureServiceConnection)
+        scriptType: bash
+        scriptLocation: inlineScript
+        inlineScript: |
+          set -euo pipefail
+          cd "$(Build.SourcesDirectory)/configuration/iaac/azure/kubernetes"
+
+          subscription_id="$(az account show --query id -o tsv)"
+          tenant_id="$(az account show --query tenantId -o tsv)"
+          suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
+          state_rg="rg-in28-tfstate-$suffix"
+          state_account="tfstate$suffix"
+          plan_dir="$(Pipeline.Workspace)/terraform-plan"
+          mkdir -p "$plan_dir"
+
+          terraform init -input=false -reconfigure \
+            -backend-config="resource_group_name=$state_rg" \
+            -backend-config="storage_account_name=$state_account" \
+            -backend-config="container_name=tfstate" \
+            -backend-config="key=aks-dev.tfstate" \
+            -backend-config="use_azuread_auth=true" \
+            -backend-config="subscription_id=$subscription_id" \
+            -backend-config="tenant_id=$tenant_id"
+
+          terraform validate
+
+          if [[ "$TERRAFORM_ACTION" == "destroy" ]]; then
+            terraform plan -destroy -input=false \
+              -var="subscription_id=$subscription_id" \
+              -var="location=$AKS_LOCATION" \
+              -var="vm_size=$AKS_VM_SIZE" \
+              -out="$plan_dir/tfplan"
+          else
+            terraform plan -input=false \
+              -var="subscription_id=$subscription_id" \
+              -var="location=$AKS_LOCATION" \
+              -var="vm_size=$AKS_VM_SIZE" \
+              -out="$plan_dir/tfplan"
+          fi
+
+          terraform show -no-color "$plan_dir/tfplan"
+      env:
+        TERRAFORM_ACTION: ${{ parameters.action }}
+        AKS_LOCATION: $(aksLocation)
+        AKS_VM_SIZE: $(aksVmSize)
+
+    - task: PublishPipelineArtifact@1
+      displayName: Save reviewed Terraform plan
+      inputs:
+        targetPath: '$(Pipeline.Workspace)/terraform-plan'
+        artifact: terraform-plan
+        publishLocation: pipeline
+
+- stage: Apply
+  displayName: Apply infrastructure
+  dependsOn: Plan
+  condition: and(succeeded(), eq('${{ parameters.action }}', 'apply'))
+  jobs:
+  - job: Approval
+    displayName: Review and approve the apply
+    pool: server
+    timeoutInMinutes: 1440
+    steps:
+    - task: ManualValidation@0
+      timeoutInMinutes: 1440
+      inputs:
+        notifyUsers: ''
+        instructions: Review the Terraform plan in the Plan stage. Resume only if the changes are expected.
+        onTimeout: reject
+
+  - deployment: Apply
+    displayName: Apply approved plan
+    dependsOn: Approval
+    environment: aks-infrastructure
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+            displayName: Install Terraform
+            inputs:
+              terraformVersion: $(terraformVersion)
+          - download: current
+            artifact: terraform-plan
+          - task: AzureCLI@2
+            displayName: Apply saved Terraform plan
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                cd "$(Build.SourcesDirectory)/configuration/iaac/azure/kubernetes"
+
+                subscription_id="$(az account show --query id -o tsv)"
+                tenant_id="$(az account show --query tenantId -o tsv)"
+                suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
+                state_rg="rg-in28-tfstate-$suffix"
+                state_account="tfstate$suffix"
+
+                terraform init -input=false -reconfigure \
+                  -backend-config="resource_group_name=$state_rg" \
+                  -backend-config="storage_account_name=$state_account" \
+                  -backend-config="container_name=tfstate" \
+                  -backend-config="key=aks-dev.tfstate" \
+                  -backend-config="use_azuread_auth=true" \
+                  -backend-config="subscription_id=$subscription_id" \
+                  -backend-config="tenant_id=$tenant_id"
+
+                terraform apply -input=false "$(Pipeline.Workspace)/terraform-plan/tfplan"
+
+- stage: Destroy
+  displayName: Destroy infrastructure
+  dependsOn: Plan
+  condition: and(succeeded(), eq('${{ parameters.action }}', 'destroy'))
+  jobs:
+  - job: Approval
+    displayName: Review and approve the destroy
+    pool: server
+    timeoutInMinutes: 1440
+    steps:
+    - task: ManualValidation@0
+      timeoutInMinutes: 1440
+      inputs:
+        notifyUsers: ''
+        instructions: Review the destroy plan in the Plan stage. Resume only if every listed resource should be deleted.
+        onTimeout: reject
+
+  - deployment: Destroy
+    displayName: Destroy approved resources
+    dependsOn: Approval
+    environment: aks-infrastructure-destroy
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - checkout: self
+          - task: ms-devlabs.custom-terraform-tasks.custom-terraform-installer-task.TerraformInstaller@1
+            displayName: Install Terraform
+            inputs:
+              terraformVersion: $(terraformVersion)
+          - download: current
+            artifact: terraform-plan
+          - task: AzureCLI@2
+            displayName: Apply saved destroy plan
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                cd "$(Build.SourcesDirectory)/configuration/iaac/azure/kubernetes"
+
+                subscription_id="$(az account show --query id -o tsv)"
+                tenant_id="$(az account show --query tenantId -o tsv)"
+                suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
+                state_rg="rg-in28-tfstate-$suffix"
+                state_account="tfstate$suffix"
+
+                terraform init -input=false -reconfigure \
+                  -backend-config="resource_group_name=$state_rg" \
+                  -backend-config="storage_account_name=$state_account" \
+                  -backend-config="container_name=tfstate" \
+                  -backend-config="key=aks-dev.tfstate" \
+                  -backend-config="use_azuread_auth=true" \
+                  -backend-config="subscription_id=$subscription_id" \
+                  -backend-config="tenant_id=$tenant_id"
+
+                terraform apply -input=false "$(Pipeline.Workspace)/terraform-plan/tfplan"

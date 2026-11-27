@@ -1,27 +1,14 @@
-output "client_key" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.client_key
+output "cluster_name" {
+  description = "Name of the AKS cluster."
+  value       = azurerm_kubernetes_cluster.cluster.name
 }
 
-output "client_certificate" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.client_certificate
+output "resource_group_name" {
+  description = "Resource group containing the AKS cluster and node resources."
+  value       = azurerm_resource_group.resource_group.name
 }
 
-output "cluster_ca_certificate" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.cluster_ca_certificate
-}
-
-output "cluster_username" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.username
-}
-
-output "cluster_password" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.password
-}
-
-output "kube_config" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config_raw
-}
-
-output "host" {
-  value = azurerm_kubernetes_cluster.terraform-k8s.kube_config.0.host
+output "location" {
+  description = "Azure region used for this deployment."
+  value       = azurerm_resource_group.resource_group.location
 }
