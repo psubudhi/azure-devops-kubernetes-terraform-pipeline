@@ -34,6 +34,7 @@ stages:
       displayName: Initialize backend and create plan
       inputs:
         azureSubscription: $(azureServiceConnection)
+        addSpnToEnvironment: true
         scriptType: bash
         scriptLocation: inlineScript
         inlineScript: |
@@ -42,6 +43,15 @@ stages:
 
           subscription_id="$(az account show --query id -o tsv)"
           tenant_id="$(az account show --query tenantId -o tsv)"
+          export ARM_USE_OIDC=true
+          export ARM_USE_CLI=false
+          export ARM_CLIENT_ID="$servicePrincipalId"
+          export ARM_TENANT_ID="$tenant_id"
+          export ARM_SUBSCRIPTION_ID="$subscription_id"
+          export ARM_OIDC_REQUEST_TOKEN="$SYSTEM_ACCESSTOKEN"
+          export ARM_OIDC_REQUEST_URL="$SYSTEM_OIDCREQUESTURI"
+          export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
+          export ARM_OIDC_AZURE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
           suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
           state_rg="rg-in28-tfstate-$suffix"
           state_account="tfstate$suffix"
@@ -54,6 +64,9 @@ stages:
             -backend-config="container_name=tfstate" \
             -backend-config="key=aks-dev.tfstate" \
             -backend-config="use_azuread_auth=true" \
+            -backend-config="use_oidc=true" \
+            -backend-config="client_id=$servicePrincipalId" \
+            -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
             -backend-config="subscription_id=$subscription_id" \
             -backend-config="tenant_id=$tenant_id"
 
@@ -62,12 +75,14 @@ stages:
           if [[ "$TERRAFORM_ACTION" == "destroy" ]]; then
             terraform plan -destroy -input=false \
               -var="subscription_id=$subscription_id" \
+              -var="use_oidc_auth=true" \
               -var="location=$AKS_LOCATION" \
               -var="vm_size=$AKS_VM_SIZE" \
               -out="$plan_dir/tfplan"
           else
             terraform plan -input=false \
               -var="subscription_id=$subscription_id" \
+              -var="use_oidc_auth=true" \
               -var="location=$AKS_LOCATION" \
               -var="vm_size=$AKS_VM_SIZE" \
               -out="$plan_dir/tfplan"
@@ -78,6 +93,8 @@ stages:
         TERRAFORM_ACTION: ${{ parameters.action }}
         AKS_LOCATION: $(aksLocation)
         AKS_VM_SIZE: $(aksVmSize)
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
 
     - task: PublishPipelineArtifact@1
       displayName: Save reviewed Terraform plan
@@ -124,6 +141,7 @@ stages:
             displayName: Apply saved Terraform plan
             inputs:
               azureSubscription: $(azureServiceConnection)
+              addSpnToEnvironment: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -132,6 +150,15 @@ stages:
 
                 subscription_id="$(az account show --query id -o tsv)"
                 tenant_id="$(az account show --query tenantId -o tsv)"
+                export ARM_USE_OIDC=true
+                export ARM_USE_CLI=false
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_TENANT_ID="$tenant_id"
+                export ARM_SUBSCRIPTION_ID="$subscription_id"
+                export ARM_OIDC_REQUEST_TOKEN="$SYSTEM_ACCESSTOKEN"
+                export ARM_OIDC_REQUEST_URL="$SYSTEM_OIDCREQUESTURI"
+                export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
+                export ARM_OIDC_AZURE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
                 suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
                 state_rg="rg-in28-tfstate-$suffix"
                 state_account="tfstate$suffix"
@@ -142,10 +169,16 @@ stages:
                   -backend-config="container_name=tfstate" \
                   -backend-config="key=aks-dev.tfstate" \
                   -backend-config="use_azuread_auth=true" \
+                  -backend-config="use_oidc=true" \
+                  -backend-config="client_id=$servicePrincipalId" \
+                  -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
                   -backend-config="subscription_id=$subscription_id" \
                   -backend-config="tenant_id=$tenant_id"
 
                 terraform apply -input=false "$(Pipeline.Workspace)/terraform-plan/tfplan"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
 
 - stage: Destroy
   displayName: Destroy infrastructure
@@ -185,6 +218,7 @@ stages:
             displayName: Apply saved destroy plan
             inputs:
               azureSubscription: $(azureServiceConnection)
+              addSpnToEnvironment: true
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
@@ -193,6 +227,15 @@ stages:
 
                 subscription_id="$(az account show --query id -o tsv)"
                 tenant_id="$(az account show --query tenantId -o tsv)"
+                export ARM_USE_OIDC=true
+                export ARM_USE_CLI=false
+                export ARM_CLIENT_ID="$servicePrincipalId"
+                export ARM_TENANT_ID="$tenant_id"
+                export ARM_SUBSCRIPTION_ID="$subscription_id"
+                export ARM_OIDC_REQUEST_TOKEN="$SYSTEM_ACCESSTOKEN"
+                export ARM_OIDC_REQUEST_URL="$SYSTEM_OIDCREQUESTURI"
+                export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
+                export ARM_OIDC_AZURE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
                 suffix="$(printf '%s' "$subscription_id" | tr -d '-' | cut -c1-16)"
                 state_rg="rg-in28-tfstate-$suffix"
                 state_account="tfstate$suffix"
@@ -203,7 +246,13 @@ stages:
                   -backend-config="container_name=tfstate" \
                   -backend-config="key=aks-dev.tfstate" \
                   -backend-config="use_azuread_auth=true" \
+                  -backend-config="use_oidc=true" \
+                  -backend-config="client_id=$servicePrincipalId" \
+                  -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
                   -backend-config="subscription_id=$subscription_id" \
                   -backend-config="tenant_id=$tenant_id"
 
                 terraform apply -input=false "$(Pipeline.Workspace)/terraform-plan/tfplan"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)

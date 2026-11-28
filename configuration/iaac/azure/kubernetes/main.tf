@@ -19,7 +19,8 @@ terraform {
 
 provider "azurerm" {
   features {}
-  use_cli         = true
+  use_cli         = !var.use_oidc_auth
+  use_oidc        = var.use_oidc_auth
   subscription_id = var.subscription_id
 }
 

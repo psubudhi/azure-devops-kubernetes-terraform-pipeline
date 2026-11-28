@@ -49,3 +49,9 @@ variable "resource_group" {
   type        = string
   default     = "rg-in28-aks-dev"
 }
+
+variable "use_oidc_auth" {
+  description = "Use OIDC federation for Azure DevOps; local runs use Azure CLI authentication."
+  type        = bool
+  default     = false
+}
