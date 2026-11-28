@@ -13,7 +13,7 @@ parameters:
 
 variables:
   azureServiceConnection: 'azure-resource-manager-service-connection'
-  terraformVersion: '1.9.1'
+  terraformVersion: '1.12.0'
   aksLocation: 'East US'
   aksVmSize: 'Standard_D2as_v4'
 
@@ -66,7 +66,7 @@ stages:
             -backend-config="use_azuread_auth=true" \
             -backend-config="use_oidc=true" \
             -backend-config="client_id=$servicePrincipalId" \
-            -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
+            -backend-config="ado_pipeline_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
             -backend-config="subscription_id=$subscription_id" \
             -backend-config="tenant_id=$tenant_id"
 
@@ -171,7 +171,7 @@ stages:
                   -backend-config="use_azuread_auth=true" \
                   -backend-config="use_oidc=true" \
                   -backend-config="client_id=$servicePrincipalId" \
-                  -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
+                  -backend-config="ado_pipeline_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
                   -backend-config="subscription_id=$subscription_id" \
                   -backend-config="tenant_id=$tenant_id"
 
@@ -248,7 +248,7 @@ stages:
                   -backend-config="use_azuread_auth=true" \
                   -backend-config="use_oidc=true" \
                   -backend-config="client_id=$servicePrincipalId" \
-                  -backend-config="oidc_azure_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
+                  -backend-config="ado_pipeline_service_connection_id=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID" \
                   -backend-config="subscription_id=$subscription_id" \
                   -backend-config="tenant_id=$tenant_id"
 
